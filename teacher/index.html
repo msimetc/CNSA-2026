@@ -44,6 +44,7 @@ header p{margin:2px 0 0;color:var(--sub);font-size:13px}
 .tools{display:flex;gap:8px;align-items:center;margin-left:auto}
 .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer;color:var(--ink)}
 .btn:hover{background:#f1f4f8}
+.sheetstat{font-size:12.5px;color:var(--sub);margin:2px 0 6px}.sheetstat b{color:#12805c}.sheetstat.err{color:#b4531a}
 .summary{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:2px 0 10px;color:var(--sub);font-size:13px}
 .summary b{color:var(--ink)}
 .sec{margin:18px 0 6px;display:flex;align-items:baseline;gap:8px}
@@ -214,6 +215,7 @@ table.sh td .mut{color:#8a95a5}
   <details class="panel filters-panel" id="fp" open><summary style="cursor:pointer;font-weight:700;margin-bottom:8px">필터</summary><div class="filters" id="filters"></div>
     <div class="legend"><span><span class="badge g-RANK">등급 산출</span> 석차등급 산출</span><span><span class="badge g-ACH">성취도만</span> A~E 성취도만(석차등급 없음)</span><span><span class="badge g-ABC">A·B·C</span> 3단계 성취도</span><span><span class="badge g-PF">P/F</span> 이수 여부만</span></div>
   </details>
+  <div id="sheetStat" class="sheetstat"></div>
   <div class="summary" id="summary"></div>
   <div id="colmenu"></div>
   <div id="list"></div>
@@ -235,7 +237,7 @@ function cur(){return DATA[st.year]}
 const pg=c=>c.p>=900?'-':'p.'+c.p;
 function credTxt(c){return c.tot?`총 ${c.c}학점`:`${c.c}학점`}
 function gradeBadge(c){let t=GL[c.gr];if(c.gr==='RANK'&&c.rk&&c.rk!=='5등급')t='등급 산출('+c.rk+')';return `<span class="badge g-${c.gr}" title="${esc(GDESC[c.gr])}">${t}</span>`}
-function tags(c){let h='';if(c.cx)h+='<span class="tag cx" title="교차 이수 과목">교차 이수</span>';if(c.st)h+='<span class="tag star" title="고시외 과목(교육감 승인)">★ 고시외</span>';
+function tags(c){let h='';if(c._sd)h+=`<span class="tag warn" title="구글 시트와 값이 다릅니다: ${esc(c._sd)}">시트와 다름</span>`;if(c.cx)h+='<span class="tag cx" title="교차 이수 과목">교차 이수</span>';if(c.st)h+='<span class="tag star" title="고시외 과목(교육감 승인)">★ 고시외</span>';
   for(const [k,t] of c.ch||[])h+=`<span class="tag ${k==='new'?'new':'chg'}" title="전년도 입학생 대비">${esc(k==='new'?'신설':t)}</span>`;
   if(c.gr==='RANK'&&c.stat==='A·B·C')h+='<span class="tag warn" title="자료집에 성취도 A·B·C와 석차등급이 함께 표기되어 있습니다. 원문을 확인해 주세요.">표기 확인</span>';
 return h}
@@ -679,6 +681,56 @@ function render(keepScroll){
   {const f=$('#foot');if(f)f.innerHTML=''}
 }
 setup();
+/* ===== 구글 시트 연동 ===== */
+// 구글 시트 → 파일 → 공유 → 웹에 게시 → 「2026학년도 입학생」 탭, 형식 CSV 로 만든 주소를 아래 따옴표 안에 넣으면 페이지를 열 때마다 시트 내용이 반영됩니다.
+const SHEET_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vQeIY0XVLiKMuB6adySBu7Wc4rTgsbaPd5PGz6PdPLEbM6_oYRPbTH7iWGQClsqBcdlKpXuFwBrEtsp/pub?output=csv';
+function parseCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+  else if(ch==='"')q=true;else if(ch===','){r.push(f);f=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(f);f='';rows.push(r);r=[]}else f+=ch}
+  if(f!==''||r.length){r.push(f);rows.push(r)}return rows}
+const NKs=s=>String(s||'').replace(/[\s·⋅∙]/g,'');
+function bsName(n){n=String(n||'').replace('(삭제)','').trim();if(n.startsWith('IB'))n=n.replace(/\s*[ⅠⅡⅢⅣ]+$/,'');n=n.replace('IB 화학','IB 일반화학').replace('IB 경제학','IB 경제').replace(/^(일본어 회화|중국어 회화)[ⅠⅡ]$/,'$1');return NKs(n)}
+async function syncSheet(){
+  const box=$('#sheetStat');if(!SHEET_URL||!box)return;
+  try{
+    const res=await fetch(SHEET_URL+(SHEET_URL.includes('?')?'&':'?')+'_='+Date.now(),{cache:'no-store'});
+    if(!res.ok)throw new Error(res.status);
+    const rows=parseCSV(await res.text());
+    const H={};rows[0].forEach((h,i)=>{const k=NKs(h);if(k&&!(k in H))H[k]=i});
+    if(!('과목명' in H))throw new Error('과목명 열 없음');
+    const G={};for(const r of rows.slice(1)){const n=r[H['과목명']];if(!n||!n.trim())continue;(G[bsName(n)]=G[bsName(n)]||[]).push(r)}
+    const col=(rs,k)=>{const i=H[k];if(i==null)return null;const o=[];for(const r of rs){const v=(r[i]||'').trim();if(v&&!o.includes(v))o.push(v)}return o};
+    const ALIAS={[NKs('공통영어1·공통영어2')]:[NKs('공통영어1'),NKs('공통영어2')]};
+    let n=0,diff=0;const sample=[];
+    for(const y of ['2026','2027'])for(const c of (DATA[y]||[])){
+      const ks=ALIAS[NKs(c.n)]||[NKs(c.n)];const rs=ks.flatMap(k=>G[k]||[]);
+      if(!rs.length)continue;n++;
+      if(c._cx0===undefined)c._cx0=!!c.cx;
+      const j=(k,ex)=>{const v=col(rs,k);if(v===null)return undefined;return v.filter(x=>!ex||!ex.includes(x)).join(' / ')};
+      let v;
+      if((v=j('교과서명'))!==undefined)c.tb=v;
+      if((v=j('출판사'))!==undefined)c.pub=v;
+      if(H['학교자체제작여부']!=null)c.own=rs.some(r=>(r[H['학교자체제작여부']]||'').trim()==='1');
+      if((v=j('선정시기'))!==undefined)c.sel=v||null;
+      if((v=j('한시적승인'))!==undefined)c.ltd=v||null;
+      if((v=j('2015신설승인처',['0']))!==undefined)c.n15=v||null;
+      if((v=j('2022신설승인처',['0']))!==undefined)c.ap=v||null;
+      if((v=j('신설및사용신청시기'))!==undefined)c.rq=v||null;
+      if(H['본교신설신청여부']!=null)c.bn=rs.some(r=>(r[H['본교신설신청여부']]||'').trim()==='1');
+      if((v=col(rs,'특이사항'))!==null)c.cx=c._cx0||v.some(x=>x.includes('교차'));
+      // 시트와 값이 다른 항목 표시(연동하지 않고 알려만 줌)
+      const d=[];const r0=rs[0];
+      const ty=(r0[H['선택과목유형']]||'').trim();if(H['선택과목유형']!=null&&ty&&c.t&&ty!==c.t)d.push(`유형 도구 ${c.t} / 시트 ${ty}`);
+      const dp=(r0[H['담당학과']]||'').trim();if(H['담당학과']!=null&&dp&&c.d&&dp!==c.d&&!c.n.startsWith('IB'))d.push(`학과 도구 ${c.d} / 시트 ${dp}`);
+      if(H['운영학점']!=null&&!c.tot&&ks.length===1){const cr=parseFloat((r0[H['운영학점']]||'').trim());if(!isNaN(cr)&&cr!==Number(c.c))d.push(`학점 도구 ${c.c} / 시트 ${cr}`)}
+      c._sd=d.join(', ')||null;if(c._sd&&y===st.year)diff++;if(c._sd&&sample.length<6)sample.push(c.n)
+    }
+    const now=new Date();const hm=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    box.className='sheetstat';box.innerHTML=`🔄 구글 시트 연동됨 · <b>${hm}</b> 기준 (교과서·승인처·신청 시기·교차 이수 등 반영) · 시트와 값이 다른 과목은 <span class="tag warn">시트와 다름</span>으로 표시`;
+    render(true);
+  }catch(e){box.className='sheetstat err';box.textContent='구글 시트를 불러오지 못해 내장된 정보를 표시하고 있습니다. (인터넷 연결 또는 게시 주소를 확인해 주세요)'}
+}
+syncSheet();
 </script>
 </body>
 </html>
