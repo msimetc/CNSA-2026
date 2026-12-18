@@ -418,6 +418,10 @@ function renderGone(){
 
 
 /* ===== 학기별 보기 ===== */
+/* 두 학기에 나눠 개설되는 과목(예: 중국 언어와 역사의 이해1·2)은 학기별로 1, 2를 나눠 표시 */
+function semName(c,x){const sm=[...(c.sm||[])].sort();if(sm.length!==2)return c.n;const i=sm.indexOf(x);if(i<0)return c.n;
+  const m=c.n.match(/^(.*\D)(\d)·(\d)$/);if(m)return m[1]+(i?m[3]:m[2]);
+  const p=c.n.split('·');if(p.length===2&&p.every(t=>/\d$/.test(t)))return p[i];return c.n}
 function semBoard(list){
   const TY=['공통','일반','진로','융합'];
   const col={};SEMS.forEach(x=>col[x]=[]);
@@ -430,7 +434,7 @@ function semBoard(list){
     const g={};for(const c of col[x]){const s=slFor(c,x);(g[s]=g[s]||[]).push(c)}
     const keys=Object.keys(g).sort((p,q)=>slKey(p)-slKey(q));
     return `<div class="semc">`+(keys.map(s=>{const nm=slKey(s)===100&&s!=='기타'?'순증'+x[2]:s;
-      return `<div class="semgrp"><span>${esc(nm)}</span><small>${g[s].length}과목</small></div>`+g[s].map(c=>`<div class="semi t${Math.max(0,TY.indexOf(c.t))}" title="${esc(c.d)} · ${esc(c.t)}"><b>${esc(c.n)}</b>${c.st?' <span class="st">★</span>':''}<small>${esc(c.t)} · ${c.tot?`총 ${c.c}학점(Ⅰ~Ⅳ)`:`${c.c}학점`} · ${esc(c.d)}${c.cx?' · <b style="color:#7a3db8">교차 이수</b>':''}</small></div>`).join('')}).join('')||'<div class="semt">-</div>')+`</div>`;
+      return `<div class="semgrp"><span>${esc(nm)}</span><small>${g[s].length}과목</small></div>`+g[s].map(c=>`<div class="semi t${Math.max(0,TY.indexOf(c.t))}" title="${esc(c.d)} · ${esc(c.t)}"><b>${esc(semName(c,x))}</b>${c.st?' <span class="st">★</span>':''}<small>${esc(c.t)} · ${c.tot?`총 ${c.c}학점(Ⅰ~Ⅳ)`:`${c.c}학점`} · ${esc(c.d)}${c.cx?' · <b style="color:#7a3db8">교차 이수</b>':''}</small></div>`).join('')}).join('')||'<div class="semt">-</div>')+`</div>`;
   }).join('');
   const lg=`<div class="semlg"><b>과목 유형 색깔</b>${TY.map((y,i)=>`<span><i class="t${i}"></i>${y}</span>`).join('')}<span style="color:var(--sub)">· 각 학기 안에서 선택군별로 묶어 표시(지정 → 선택 번호순 → 순증)</span></div>`;
   return {html:`<div class="semg">${head}${body}</div>`,none,lg};
